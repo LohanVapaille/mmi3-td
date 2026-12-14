@@ -55,6 +55,23 @@ export class TmdbService {
   }
 
   /**
+   * Récupère une page des prochaines sorties en salle dans une région.
+   * https://developer.themoviedb.org/reference/movie-upcoming-list
+   *
+   * Renvoie aussi `totalPages` pour savoir quand s'arrêter.
+   */
+  async upcoming(
+    page: number = 1,
+    region: string = 'FR'
+  ): Promise<{ results: TmdbMovie[]; totalPages: number }> {
+    const response = await this.#client
+      .get('movie/upcoming', { searchParams: { page, region, language: 'fr-FR' }, retry: 0 })
+      .json<{ results: TmdbMovie[]; total_pages: number }>()
+
+    return { results: response.results, totalPages: response.total_pages }
+  }
+
+  /**
    * Récupère le détail d'un film (endpoint Movie details).
    *
    * `retry: 0` : on désactive les nouvelles tentatives de ky, c'est la file

@@ -5,6 +5,14 @@ import { DateTime } from 'luxon'
 
 export default class Movie extends MovieSchema {
   /**
+   * « Aujourd'hui » à Paris, à minuit. Le serveur tourne en UTC (TZ=UTC) :
+   * entre minuit et 1h à Paris, la date UTC serait encore celle de la veille.
+   */
+  static today(): DateTime {
+    return DateTime.now().setZone('Europe/Paris').startOf('day')
+  }
+
+  /**
    * Conversion « film TMDB → attributs du modèle ».
    * C'est le SEUL endroit du projet qui fait cette conversion : le seeder,
    * la synchronisation et l'import des prochaines sorties l'utilisent.

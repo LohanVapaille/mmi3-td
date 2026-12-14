@@ -15,9 +15,21 @@
 |
 */
 
+import ImportUpcomingMoviesJob from '#jobs/import_upcoming_movies_job'
 import SyncAllMoviesJob from '#jobs/sync_all_movies_job'
 
 const TIMEZONE = 'Europe/Paris'
+
+/**
+ * Import des prochaines sorties en France, chaque nuit à 2h (heure de Paris),
+ * AVANT la synchronisation de 3h : les films ajoutés sont ainsi synchronisés
+ * dans la foulée.
+ */
+await ImportUpcomingMoviesJob.schedule({})
+  .id('import-upcoming-movies')
+  .cron('0 2 * * *')
+  .timezone(TIMEZONE)
+  .run()
 
 /**
  * Synchronisation complète du catalogue, chaque nuit à 3h (heure de Paris).
