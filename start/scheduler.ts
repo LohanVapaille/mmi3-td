@@ -3,15 +3,23 @@
 | Scheduler
 |--------------------------------------------------------------------------
 |
-| This file is used to define scheduled jobs. You can schedule jobs to run
-| at specific intervals using cron expressions or duration strings.
+| Planifications de @adonisjs/queue. Ce fichier est chargé au démarrage du
+| serveur HTTP (preload "web" dans adonisrc.ts) : il ENREGISTRE chaque
+| planification en base (table queue_schedules). C'est le worker qui les
+| EXÉCUTE quand leur échéance arrive.
 |
-| Example:
+| Chaque planification a un id fixe : au redémarrage du serveur, la ligne
+| existante est mise à jour (upsert) au lieu d'être dupliquée.
 |
-|   import SendWeeklyReport from '#jobs/send_weekly_report'
-|
-|   SendWeeklyReport.schedule({ userId: 1 })
-|     .cron('0 9 * * MON')
-|     .run()
+| Fuseau : toujours Europe/Paris (sinon l'heure serait en UTC).
 |
 */
+
+import SyncAllMoviesJob from '#jobs/sync_all_movies_job'
+
+const TIMEZONE = 'Europe/Paris'
+
+/**
+ * Synchronisation complète du catalogue, chaque nuit à 3h (heure de Paris).
+ */
+await SyncAllMoviesJob.schedule({}).id('sync-all-movies').cron('0 3 * * *').timezone(TIMEZONE).run()
