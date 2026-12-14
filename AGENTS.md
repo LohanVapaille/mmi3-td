@@ -14,7 +14,7 @@ Projet « Ciné Club » : catalogue de films importé depuis TMDB. TP MMI3 : syn
 - Services : `app/services/<nom>_service.ts`
 - Jobs : `app/jobs/<nom>_job.ts` (files `tmdb` et `mails`). Chaque job : `name` explicite, `queue`, `retry` avec `exponentialBackoff`, logs via `@adonisjs/core/services/logger`, méthode `failed()` qui logue l'échec définitif
 - Une erreur à ne pas retenter (404, film supprimé) : on logue et on `return`, on ne relance pas l'erreur
-- Commandes ace : `commands/`
+- Commandes ace : `commands/<namespace>_<nom>.ts`, `startApp: true`, modèles / services / jobs importés dynamiquement dans `run()`. Toute erreur : `this.logger.error(...)` + `this.exitCode = 1` (jamais de pile d'appels brute)
 - Imports par alias (`#models/*`, `#services/*`…), voir `package.json` > `imports`
 
 ## Commandes
