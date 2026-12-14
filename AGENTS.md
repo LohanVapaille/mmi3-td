@@ -33,7 +33,8 @@ Projet « Ciné Club » : catalogue de films importé depuis TMDB. TP MMI3 : syn
 - Les tables `queue_jobs` / `queue_schedules` sont exclues de `database/schema.ts` (`schemaGeneration.excludeTables`).
 - Emails : `@adonisjs/mail`, SMTP vers MailDev en local (port 1025).
 - Fuseau horaire : toujours `Europe/Paris` pour les planifications et pour calculer « aujourd'hui ».
-- La conversion « film TMDB → attributs du modèle » n'existe qu'à un seul endroit.
+- La conversion « film TMDB → attributs du modèle » n'existe qu'à un seul endroit : `Movie.attributesFromTmdb()` (`app/models/movie.ts`). Ne jamais la réécrire ailleurs.
+- Les appels TMDB faits depuis un job passent `retry: 0` à ky : les nouvelles tentatives sont gérées par la file, pas par ky.
 
 ## Conventions
 
