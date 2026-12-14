@@ -12,7 +12,8 @@ Projet « Ciné Club » : catalogue de films importé depuis TMDB. TP MMI3 : syn
 ## Organisation
 
 - Services : `app/services/<nom>_service.ts`
-- Jobs : `app/jobs/` (files `tmdb` et `mails`)
+- Jobs : `app/jobs/<nom>_job.ts` (files `tmdb` et `mails`). Chaque job : `name` explicite, `queue`, `retry` avec `exponentialBackoff`, logs via `@adonisjs/core/services/logger`, méthode `failed()` qui logue l'échec définitif
+- Une erreur à ne pas retenter (404, film supprimé) : on logue et on `return`, on ne relance pas l'erreur
 - Commandes ace : `commands/`
 - Imports par alias (`#models/*`, `#services/*`…), voir `package.json` > `imports`
 
