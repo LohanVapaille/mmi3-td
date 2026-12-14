@@ -18,7 +18,8 @@ Projet « Ciné Club » : catalogue de films importé depuis TMDB. TP MMI3 : syn
 
 ## Commandes
 
-- Serveur : `npm run dev`
+- Serveur : `npm run dev` (enregistre aussi les planifications de `start/scheduler.ts`)
+- Worker : `npm run worker` (= `node ace queue:work --all-queues`, écoute `default`, `tmdb`, `mails`). À lancer dans un 2ᵉ terminal
 - Migrations : `node ace migration:run` · seed : `node ace db:seed`
 - Typecheck : `npm run typecheck` (les erreurs dans `providers/api_provider.ts` et `reviews_controller.ts` existaient déjà)
 - Tests : `npm test`
@@ -27,6 +28,9 @@ Projet « Ciné Club » : catalogue de films importé depuis TMDB. TP MMI3 : syn
 
 - Tout le travail en arrière-plan passe par `@adonisjs/queue` (driver database) : jobs + planification.
   Interdit : `cron` système, `node-cron`, `setInterval`, traitement lancé pendant une requête HTTP.
+- Toute nouvelle file doit être déclarée dans `config/queue.ts` > `queues`, sinon le worker ne l'écoute pas.
+- SQLite est en mode WAL (`config/database.ts`) car serveur, worker et commandes écrivent dans le même fichier.
+- Les tables `queue_jobs` / `queue_schedules` sont exclues de `database/schema.ts` (`schemaGeneration.excludeTables`).
 - Emails : `@adonisjs/mail`, SMTP vers MailDev en local (port 1025).
 - Fuseau horaire : toujours `Europe/Paris` pour les planifications et pour calculer « aujourd'hui ».
 - La conversion « film TMDB → attributs du modèle » n'existe qu'à un seul endroit.
