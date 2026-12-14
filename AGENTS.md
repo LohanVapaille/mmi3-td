@@ -1,0 +1,43 @@
+# AGENTS.md
+
+Projet « Ciné Club » : catalogue de films importé depuis TMDB. TP MMI3 : synchroniser le catalogue avec TMDB et alerter les utilisateurs.
+
+## Stack
+
+- AdonisJS 7 (TypeScript, ESM, Node >= 24), Lucid ORM, SQLite (`tmp/db.sqlite3`, driver `better-sqlite3`)
+- Front : Inertia + React (`inertia/`), transformers dans `app/transformers/`
+- Appels TMDB : `ky`, via `app/services/tmdb_service.ts` (singleton exporté par défaut)
+- Dates : Luxon. `release_date` est une chaîne `AAAA-MM-JJ` côté TMDB et une `DateTime` côté modèle
+
+## Organisation
+
+- Services : `app/services/<nom>_service.ts`
+- Jobs : `app/jobs/` (files `tmdb` et `mails`)
+- Commandes ace : `commands/`
+- Imports par alias (`#models/*`, `#services/*`…), voir `package.json` > `imports`
+
+## Commandes
+
+- Serveur : `npm run dev`
+- Migrations : `node ace migration:run` · seed : `node ace db:seed`
+- Typecheck : `npm run typecheck` (les erreurs dans `providers/api_provider.ts` et `reviews_controller.ts` existaient déjà)
+- Tests : `npm test`
+
+## Contraintes du TP
+
+- Tout le travail en arrière-plan passe par `@adonisjs/queue` (driver database) : jobs + planification.
+  Interdit : `cron` système, `node-cron`, `setInterval`, traitement lancé pendant une requête HTTP.
+- Emails : `@adonisjs/mail`, SMTP vers MailDev en local (port 1025).
+- Fuseau horaire : toujours `Europe/Paris` pour les planifications et pour calculer « aujourd'hui ».
+- La conversion « film TMDB → attributs du modèle » n'existe qu'à un seul endroit.
+
+## Conventions
+
+- Commentaires en français
+- Commits : Conventional Commits en anglais, `type(scope): message` (ex. `feat(movies): ...`)
+
+## Interdits
+
+- Ne jamais lire, afficher ni commiter `.env` (clés TMDB)
+- Ne pas modifier une migration déjà jouée : en créer une nouvelle
+- Ne jamais commiter `.claude/settings.local.json`
