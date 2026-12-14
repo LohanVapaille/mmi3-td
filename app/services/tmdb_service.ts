@@ -1,8 +1,20 @@
 import env from '#start/env'
-import ky, { type KyInstance } from 'ky'
+import ky, { HTTPError, type KyInstance } from 'ky'
 
 /**
+ * Levée quand TMDB répond 404 : le film n'existe plus chez TMDB.
+ * Ce n'est pas une panne passagère, inutile de réessayer.
+ */
+export class TmdbMovieNotFoundError extends Error {
+  constructor(public tmdbId: number) {
+    super(`Le film TMDB ${tmdbId} n'existe pas (404)`)
+  }
+}
+
+/**
+ * Champs communs aux listes (popular, upcoming) et au détail d'un film.
  * https://developer.themoviedb.org/reference/movie-popular-list
+ * https://developer.themoviedb.org/reference/movie-details
  */
 export interface TmdbMovie {
   id: number
@@ -40,6 +52,25 @@ export class TmdbService {
       .json<{ results: TmdbMovie[] }>()
 
     return response.results
+  }
+
+  /**
+   * Récupère le détail d'un film (endpoint Movie details).
+   *
+   * `retry: 0` : on désactive les nouvelles tentatives de ky, c'est la file
+   * (@adonisjs/queue) qui s'en charge, avec un délai croissant.
+   */
+  async movie(tmdbId: number): Promise<TmdbMovie> {
+    try {
+      return await this.#client
+        .get(`movie/${tmdbId}`, { searchParams: { language: 'fr-FR' }, retry: 0 })
+        .json<TmdbMovie>()
+    } catch (error) {
+      if (error instanceof HTTPError && error.response.status === 404) {
+        throw new TmdbMovieNotFoundError(tmdbId)
+      }
+      throw error
+    }
   }
 }
 

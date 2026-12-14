@@ -1,7 +1,30 @@
 import env from '#start/env'
 import { MovieSchema } from '#database/schema'
+import type { TmdbMovie } from '#services/tmdb_service'
+import { DateTime } from 'luxon'
 
 export default class Movie extends MovieSchema {
+  /**
+   * Conversion « film TMDB → attributs du modèle ».
+   * C'est le SEUL endroit du projet qui fait cette conversion : le seeder,
+   * la synchronisation et l'import des prochaines sorties l'utilisent.
+   */
+  static attributesFromTmdb(movie: TmdbMovie) {
+    return {
+      tmdbId: movie.id,
+      title: movie.title,
+      originalTitle: movie.original_title,
+      overview: movie.overview || null,
+      posterPath: movie.poster_path,
+      backdropPath: movie.backdrop_path,
+      releaseDate: movie.release_date ? DateTime.fromISO(movie.release_date) : null,
+      voteAverage: movie.vote_average,
+      voteCount: movie.vote_count,
+      popularity: movie.popularity,
+      originalLanguage: movie.original_language,
+    }
+  }
+
   get posterUrl(): string | null {
     return this.posterPath ? `${env.get('TMDB_IMAGE_BASE_URL')}/w500${this.posterPath}` : null
   }
