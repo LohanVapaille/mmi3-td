@@ -26,6 +26,27 @@ const dbConfig = defineConfig({
        */
       useNullAsDefault: true,
 
+      /**
+       * Le serveur HTTP, le worker et les commandes ace écrivent dans le même
+       * fichier SQLite. Le mode WAL permet de lire pendant qu'un autre process
+       * écrit, et busy_timeout fait patienter au lieu de lever "database is locked".
+       */
+      pool: {
+        afterCreate: (conn: any, done: any) => {
+          conn.pragma('journal_mode = WAL')
+          conn.pragma('busy_timeout = 5000')
+          done(null, conn)
+        },
+      },
+
+      /**
+       * Les tables de @adonisjs/queue ne sont pas des modèles Lucid :
+       * on ne les génère pas dans database/schema.ts.
+       */
+      schemaGeneration: {
+        excludeTables: ['queue_jobs', 'queue_schedules'],
+      },
+
       migrations: {
         /**
          * Sort migration files naturally by filename.

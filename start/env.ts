@@ -30,4 +30,11 @@ export default await Env.create(new URL('../', import.meta.url), {
   TMDB_READ_ACCESS_TOKEN: Env.schema.secret(),
   TMDB_BASE_URL: Env.schema.string({ format: 'url' }),
   TMDB_IMAGE_BASE_URL: Env.schema.string({ format: 'url' }),
+
+  /*
+  |----------------------------------------------------------
+  | Variables for configuring @adonisjs/queue
+  |----------------------------------------------------------
+  */
+  QUEUE_DRIVER: Env.schema.enum(['redis', 'database', 'sync'] as const),
 })
