@@ -1,6 +1,7 @@
 # Dependencies and AdonisJS build
 node_modules
 build
+docs
 tmp/*
 !tmp/.gitkeep
 
@@ -27,3 +28,5 @@ yarn-error.log
 
 # Agent IA (réglages locaux)
 .claude/settings.local.json
+
+
