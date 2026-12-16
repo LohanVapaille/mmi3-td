@@ -31,92 +31,73 @@ node ace queue:scheduler:list     # liste les planifications
 
 ### Étape 1 : Installer la file
 
-- **Ce que j'ai compris du besoin :** en gros, tout ce qui prend du temps (appeler TMDB, envoyer des mails) ne doit pas se faire pendant qu'un utilisateur charge une page. On met la tâche dans une file en base, et c'est un autre process, le worker, qui s'en occupe.
-- **Comment je l'ai résolu :** j'ai installé `@adonisjs/queue` avec `node ace configure` en choisissant `database`. Ça crée une migration pour les tables `queue_jobs` et `queue_schedules`. Ensuite :
-  - j'ai déclaré les files `tmdb` et `mails` dans `config/queue.ts`, sinon `queue:work --all-queues` écoute seulement `default` et les jobs TMDB restent bloqués ;
-  - j'ai activé le mode WAL (+ `busy_timeout`) de SQLite dans `config/database.ts`, parce que le serveur, le worker et les commandes écrivent tous dans le même fichier et ça donne des `database is locked` sinon ;
-  - j'ai exclu `queue_jobs` et `queue_schedules` de `database/schema.ts`, vu que ce ne sont pas des modèles de l'appli ;
-  - j'ai ajouté le script `npm run worker`, et `start/scheduler.ts` est chargé au démarrage du serveur (preload `web` dans `adonisrc.ts`).
-- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** l'IA a remarqué que le paquet voulait `@adonisjs/core` 7.6 minimum alors qu'on était en 7.5, donc on a mis core à jour. Elle a aussi proposé le mode WAL et l'exclusion des tables de la file. Je les ai gardés une fois que j'ai compris le problème des plusieurs process sur un seul fichier SQLite. Après ça j'ai noté dans `AGENTS.md` la commande du worker, le fait qu'il faut déclarer les files et le mode WAL, pour que l'agent ne l'oublie pas la prochaine fois.
-- **Comment j'ai vérifié :** `node ace migration:run` crée bien les tables, et `npm run worker` se lance sans erreur et écoute les trois files.
+- **Ce que j'ai compris du besoin :** tout ce qui est long (appeler TMDB, envoyer des mails) ne doit pas se faire pendant qu'une page charge. On les met dans une file en base et c'est le worker qui les fait.
+- **Comment je l'ai résolu :** j'ai installé `@adonisjs/queue` avec le driver `database`, déclaré les files `tmdb` et `mails` dans `config/queue.ts` (sinon le worker les écoute pas), et activé le mode WAL de SQLite pour éviter les `database is locked`, vu que le serveur, le worker et les commandes écrivent dans le même fichier.
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** elle a vu qu'il fallait mettre `@adonisjs/core` à jour (7.6 minimum). J'ai gardé le WAL une fois que j'ai compris pourquoi, et je l'ai noté dans `AGENTS.md` avec les files.
+- **Comment j'ai vérifié :** les tables de la file sont créées par la migration, et `npm run worker` démarre sans erreur.
 
 ### Étape 2 : Mettre à jour un film depuis TMDB
 
-- **Ce que j'ai compris du besoin :** les films importés par le seeder ne bougent plus après, alors que chez TMDB la note, la popularité ou la date de sortie changent. Il faut un service qui va rechercher le film chez TMDB, qui enregistre seulement si quelque chose a changé, et qui dit quoi. Et la conversion « film TMDB → modèle » doit être écrite à un seul endroit.
-- **Comment je l'ai résolu :**
-  - dans `tmdb_service.ts`, j'ai ajouté `movie(tmdbId)` (l'endpoint « Movie details »). Si TMDB répond 404, ça lance une erreur à part, `TmdbMovieNotFoundError`, pour qu'on puisse la reconnaître après ;
-  - j'ai déplacé la conversion, qui était dans le seeder, dans `Movie.attributesFromTmdb()` (`app/models/movie.ts`). Maintenant le seeder, la synchro et l'import passent tous par là ;
-  - `MovieSyncService.sync(movie)` fait un `movie.merge(...)`, qui remplit le modèle sans sauvegarder. Lucid compare tout seul avec ce qu'il y avait en base (`$isDirty`, `$dirty`). Si rien n'a changé, on n'écrit rien et on renvoie une liste vide. Sinon on renvoie la liste des colonnes avec avant / après, et on fait le `save()`.
-- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé `$dirty`, c'est plus simple que de comparer chaque colonne à la main. L'IA a aussi mis `retry: 0` sur `ky` pour les appels faits dans un job. Sinon `ky` réessaie de son côté et la file réessaie aussi, ça fait deux retries l'un sur l'autre. J'ai ajouté ces deux règles (conversion seulement dans `attributesFromTmdb`, `retry: 0`) dans `AGENTS.md`.
-- **Comment j'ai vérifié :** `node ace movies:sync 10` sur un film qui venait d'être importé : ça me dit « déjà à jour », donc rien n'est réécrit en base quand rien n'a changé. Quand une colonne change, la commande affiche le tableau avant / après.
+- **Ce que j'ai compris du besoin :** remettre un film à jour depuis TMDB, mais écrire en base seulement si quelque chose a changé, et dire quoi.
+- **Comment je l'ai résolu :** `MovieSyncService` récupère le film chez TMDB, fait un `merge()` et regarde `$dirty` : Lucid sait tout seul quelles colonnes ont changé. La conversion TMDB → modèle est dans `Movie.attributesFromTmdb()`, un seul endroit pour le seeder, la synchro et l'import.
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé `$dirty` plutôt que de tout comparer à la main. Elle a mis `retry: 0` sur `ky`, sinon `ky` et la file réessaient chacun de leur côté.
+- **Comment j'ai vérifié :** `node ace movies:sync 10` sur un film tout juste importé me dit « déjà à jour ».
 
 ### Étape 3 : Les jobs de synchronisation
 
-- **Ce que j'ai compris du besoin :** un job qui met à jour un film et qui réessaie si TMDB plante, et un autre job qui lance la mise à jour de tout le catalogue.
-- **Comment je l'ai résolu :**
-  - `SyncMovieJob` (file `tmdb`, 5 tentatives, `exponentialBackoff` entre 30 s et 10 min) appelle le service. Si le film a été supprimé de la base ou si TMDB répond 404, je logue et je fais `return`, ça sert à rien de réessayer. Pour une erreur réseau, une 5xx ou une 429, je logue et je fais `throw`, et la file réessaiera plus tard. Quand toutes les tentatives ont raté, `failed()` logue l'échec définitif ;
-  - `SyncAllMoviesJob` n'appelle pas TMDB du tout. Il récupère les `id` des films et met un `SyncMovieJob` par film dans la file avec `dispatchMany` (une seule requête SQL).
-- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** l'IA m'a expliqué la règle `return` = « c'est fini, réessaie pas » et `throw` = « ça a raté, réessaie », je l'ai gardée. Au premier test, les retries se faisaient mais on voyait rien dans les logs, donc on a rajouté un `logger.warn` à chaque échec. J'ai ensuite mis les conventions des jobs (`name`, `queue`, `retry`, `failed()`, logs) dans `AGENTS.md`.
-- **Comment j'ai vérifié :** sans clé TMDB valide, TMDB renvoie 401. Avec un film de test et le délai baissé à 1 s juste pour le test, j'ai vu dans les logs du worker 6 essais de plus en plus espacés, puis « échec définitif ». J'ai remis le vrai délai après.
+- **Ce que j'ai compris du besoin :** un job pour un film qui réessaie si TMDB plante, et un job qui lance tout le catalogue.
+- **Comment je l'ai résolu :** `SyncMovieJob` fait `return` si le film n'existe plus (404 ou supprimé), parce que réessayer sert à rien, et `throw` pour une panne passagère pour que la file réessaie. `SyncAllMoviesJob` met juste un `SyncMovieJob` par film dans la file `tmdb`.
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé la règle `return` = c'est fini, `throw` = réessaie. Au premier test on voyait rien dans les logs, du coup on a ajouté un `logger.warn` à chaque échec.
+- **Comment j'ai vérifié :** sans clé TMDB, avec un délai baissé à 1 s juste pour tester : 6 essais de plus en plus espacés puis « échec définitif ».
 
 ### Étape 4 : Planifier la synchronisation
 
-- **Ce que j'ai compris du besoin :** la mise à jour complète doit se lancer toute seule chaque nuit à 3h (heure de Paris), sans `cron` système.
-- **Comment je l'ai résolu :** dans `start/scheduler.ts` : `SyncAllMoviesJob.schedule({}).id('sync-all-movies').cron('0 3 * * *').timezone('Europe/Paris').run()`. Sans `.timezone`, ça serait 3h UTC, donc 4h ou 5h chez nous. Et sans un `.id` fixe, chaque redémarrage du serveur rajouterait une ligne dans `queue_schedules`.
-- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé l'id fixe et le fuseau, et je les ai mis en règle dans `AGENTS.md` avec la façon de tester, pour que les prochaines planifications les aient aussi.
-- **Comment j'ai vérifié :** `node ace queue:scheduler:list` montre bien la planification. Pour pas attendre 3h du matin, j'ai mis `next_run_at` dans le passé dans `queue_schedules` et j'ai lancé le worker : il a exécuté le job direct et a recalculé la date pour le lendemain 3h.
+- **Ce que j'ai compris du besoin :** lancer la synchro toute seule chaque nuit à 3h, heure de Paris.
+- **Comment je l'ai résolu :** dans `start/scheduler.ts`, avec `.cron('0 3 * * *')`, `.timezone('Europe/Paris')` (sinon c'est 3h UTC) et un `.id()` fixe (sinon chaque redémarrage du serveur crée une nouvelle planification).
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé l'id et le fuseau, et je les ai mis en règle dans `AGENTS.md`.
+- **Comment j'ai vérifié :** j'ai mis `next_run_at` dans le passé et lancé le worker : le job part direct et la date passe au lendemain 3h.
 
 ### Étape 5 : La commande `movies:sync`
 
-- **Ce que j'ai compris du besoin :** pouvoir mettre à jour un film à la main, soit tout de suite soit en passant par le worker, et pouvoir lancer la mise à jour de tout le catalogue.
-- **Comment je l'ai résolu :** dans `commands/movies_sync.ts` :
-  - `movies:sync 42` appelle directement le service et affiche un tableau Colonne / Avant / Après (je coupe les valeurs de plus de 60 caractères, sinon le synopsis casse tout), ou « déjà à jour » ;
-  - `--queue` met un `SyncMovieJob` dans la file, et `--all` met un `SyncAllMoviesJob` ;
-  - pour chaque erreur (pas d'argument, id pas valide ou inconnu, 404, erreur TMDB), j'affiche un message clair avec `this.logger.error` et je mets `this.exitCode = 1` ;
-  - les modèles, services et jobs sont importés dans `run()`, parce que ace charge les commandes avant que l'appli soit démarrée.
-- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé les messages d'erreur lisibles plutôt qu'une grosse pile d'appels, et le code de sortie à 1. Les règles des commandes (nom du fichier, `startApp: true`, imports dans `run()`, gestion des erreurs) sont dans `AGENTS.md` depuis cette étape.
-- **Comment j'ai vérifié :** j'ai testé les différents cas : un id valide (`10`, « déjà à jour »), un id qui existe pas (`1`, `9999` : « Aucun film avec l'identifiant… »), un id qui n'est pas un nombre (`abc`), et sans argument. À chaque erreur j'ai un message clair, et `echo $?` renvoie bien 1 (0 quand ça marche).
+- **Ce que j'ai compris du besoin :** pouvoir mettre à jour un film à la main, tout de suite ou via le worker.
+- **Comment je l'ai résolu :** `movies:sync 42` appelle le service et affiche un tableau avant / après, `--queue` passe par le worker, `--all` lance tout le catalogue. Pour chaque erreur j'affiche un message clair et je mets `exitCode = 1`.
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé les messages lisibles au lieu d'une pile d'appels. Les imports sont dans `run()` parce que ace charge les commandes avant de démarrer l'appli.
+- **Comment j'ai vérifié :** avec un id valide, un id inconnu, `abc` et sans argument : message clair à chaque fois, et `echo $?` renvoie 1 quand ça plante.
 
 ### Étape 6 : Importer les prochaines sorties
 
-- **Ce que j'ai compris du besoin :** récupérer les films qui vont sortir en France, chaque nuit, sans jamais créer de doublon, et en gardant que ceux qui sortent aujourd'hui ou après.
-- **Comment je l'ai résolu :**
-  - `tmdb.upcoming(page)` appelle l'endpoint « Upcoming » avec `region=FR` ;
-  - `UpcomingImportService.import()` lit 5 pages max (100 films), ou moins si TMDB en a moins. Je garde les films avec `release_date >= aujourd'hui`. Comme les dates sont au format `AAAA-MM-JJ`, on peut les comparer comme du texte. Je les mets dans une `Map` avec l'id TMDB comme clé, comme ça si un film est sur deux pages il compte qu'une fois ;
-  - `Movie.updateOrCreateMany('tmdbId', …)` met à jour les films déjà en base et crée les autres. Pas de doublon possible, `tmdb_id` est unique ;
-  - `Movie.today()` donne la date d'aujourd'hui à Paris. Le serveur tourne en UTC, donc entre minuit et 1h à Paris il serait encore la veille ;
-  - le job `ImportUpcomingMoviesJob` est planifié à 2h, donc avant la synchro de 3h : les films ajoutés sont mis à jour juste après. Le job, la commande `movies:upcoming` et le seeder utilisent tous le même service.
-- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé l'idée d'avoir un seul service pour le job, la commande et le seeder, et l'horaire de 2h. J'ai rajouté deux règles dans `AGENTS.md` : toujours `Movie.today()` et jamais `DateTime.now()` directement, et toujours importer avec `updateOrCreateMany('tmdbId', …)`.
-- **Comment j'ai vérifié :** j'ai compté les films à venir avant et après l'import. Avec une fausse API, je suis passé de 0 à 6 films. En relançant, j'ai eu « 0 ajouté, 6 mis à jour » et toujours 6 films en base, donc pas de doublon.
+- **Ce que j'ai compris du besoin :** importer chaque nuit les films qui sortent bientôt en France, sans faire de doublon.
+- **Comment je l'ai résolu :** `UpcomingImportService` lit 5 pages max et garde les films qui sortent aujourd'hui ou après. `updateOrCreateMany('tmdbId', …)` met à jour un film déjà connu au lieu de le recréer. C'est planifié à 2h, avant la synchro de 3h.
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** un seul service pour le job, la commande et le seeder. Et `Movie.today()` pour avoir la date à Paris, parce que le serveur est en UTC.
+- **Comment j'ai vérifié :** 0 → 6 films à venir après l'import, et en relançant « 0 ajouté, 6 mis à jour », donc pas de doublon.
 
 ### Étape 7 : La section « Prochainement au cinéma »
 
-- **Ce que j'ai compris du besoin :** ajouter un rail sur l'accueil avec les 6 prochains films à sortir, du plus proche au plus lointain. Pour ces films, on affiche la date de sortie àla place de l'année et de la note (parcequ'une note avant la sortie ça veut rien dire), sans lien « Tout voir ». Et la bannière « À l'affiche » ne doit jamais mettre en avant un film pas encore sorti.
-- **Comment je l'ai résolu :**
-  - dans `app/models/movie.ts`, j'ai ajouté deux scopes : `upcoming` (date de sortie après aujourd'hui) et `released` (aujourd'hui ou avant). Les deux utilisent `Movie.today()`, donc l'heure de Paris. J'ai choisi qu'un film qui sort aujourd'hui compte comme sorti ;
-  - dans `HomeController`,`upcoming()` triée par date croissante et limitée à 6. La bannière et « Dernières sorties » passent par `released()`. Avant, « Dernières sorties » utilisait `DateTime.now()`, ce qui est en UTC ;
-  - dans le transformer, une variante `toUpcoming` qui renvoie un `releaseLabel` du style « Sortie le 21 décembre 2026 » (avec « 1er » pour le premier du mois), formaté côté serveur avec Luxon en français ;
-  - `MovieCard` affiche `releaseLabel` s'il existe, sinon l'année et la note comme avant. `MovieRail` a une option `showAllLink` (vraie par défaut) que je mets à `false` pour ce rail. S'il n'y a aucun film à venir, le rail est vide et `MovieRail` n'affiche rien.
-- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** l'IA a proposé les scopes dans le modèle plutôt que de réécrire la condition sur la date dans le contrôleur, je l'ai gardé parce que l'étape 8 demande que la règle « pas encore sorti » soit écrite à un seul endroit. Elle a aussi remarqué que « Dernières sorties » utilisait `DateTime.now()` au lieu de `Movie.today()`, contrairement à la règle de `AGENTS.md`, et on l'a corrigé.
-- **Comment j'ai vérifié :** j'ai comparé les props envoyées à la page d'accueil avec la base : les 6 films du rail sont bien les 6 prochaines sorties dans l'ordre (le premier sort le 21 décembre), avec le bon texte. La bannière montre un film sorti le 11 décembre. `npm run typecheck` ne montre que les deux erreurs qui existaient déjà.
+- **Ce que j'ai compris du besoin :** un rail avec les 6 prochaines sorties, la date à la place de la note, pas de « Tout voir », et la bannière qui montre jamais un film pas encore sorti.
+- **Comment je l'ai résolu :** deux scopes dans `Movie`, `upcoming` et `released`. Le rail utilise `upcoming()`, la bannière `released()`. Le transformer renvoie « Sortie le 21 décembre 2026 » et `MovieRail` a une option pour cacher « Tout voir ».
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé les scopes dans le modèle pour avoir la règle « sorti ou pas » à un seul endroit. Elle a vu que « Dernières sorties » utilisait `DateTime.now()` en UTC, on l'a corrigé.
+- **Comment j'ai vérifié :** les 6 films du rail sont bien les 6 prochaines sorties, dans l'ordre, et la bannière montre un film déjà sorti.
 
 ### Étape 8 : Suivre un film à venir
 
-- **Ce que j'ai compris du besoin :** un utilisateur connecté peut cliquer sur « M'avertir à la sortie » sur la fiche d'un film pas encore sorti, pour recevoir un mail le jour de la sortie (étape 9). Quand il suit un film, il reçoit tout de suite un mail de confirmation, mais la page ne doit pas attendre l'envoi : si le serveur mail est en panne, la requête doit quand même marcher.
+- **Ce que j'ai compris du besoin :** un utilisateur connecté suit un film pas encore sorti et reçoit un mail de confirmation, sans que la page attende le mail.
 - **Comment je l'ai résolu :**
-  - `node ace add @adonisjs/mail --transports=smtp` : ça crée `config/mail.ts` et ajoute les variables `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM_*` dans `.env` et `start/env.ts` ;
-  - une migration `movie_follows` avec `user_id`, `movie_id` et `notified_at` (vide tant que l'alerte n'est pas partie). Les deux clés étrangères ont `onDelete('CASCADE')`, donc si on supprime un utilisateur ou un film, ses suivis partent avec. Une contrainte `unique(user_id, movie_id)` fait que c'est la base qui empêche de suivre deux fois le même film ;
-  - j'ai dû activer `foreign_keys = ON` dans `config/database.ts`, parce que SQLite ignore les clés étrangères par défaut et le cascade ne marchait pas sans ;
-  - la règle « pas encore sorti » est dans `Movie` : le getter `isUpcoming` (pour le contrôleur, l'affichage et le mail) à côté des scopes `upcoming` / `released` de l'étape 7 ;
-  - `MovieFollowsController` avec deux routes dans le groupe `auth` : `POST /movies/:id/follow` et `DELETE /movies/:id/follow`. Le serveur revérifie `movie.isUpcoming` et refuse un film déjà sorti même si on envoie la requête à la main. Si la contrainte unique bloque (double clic), j'affiche juste « Vous suivez déjà ce film » ;
-  - le contrôleur ne fait que mettre un `SendFollowConfirmationJob` dans la file `mails`. C'est le worker qui envoie le mail (`app/mails/follow_confirmation_mail.ts`) et qui réessaie si le SMTP ne répond pas ;
-  - sur la fiche du film, le bouton « M'avertir à la sortie » ou « Ne plus suivre » s'affiche seulement si `movie.isUpcoming`. Un visiteur pas connecté voit à la place un lien pour se connecter.
-- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** `@adonisjs/mail` a un `mail.sendLater`, mais il passe par sa propre file en mémoire, pas par `@adonisjs/queue`. On a donc fait notre propre job dans la file `mails`, comme le demande le TP. L'IA a aussi vu que le cascade ne marcherait pas sans `foreign_keys = ON`, et elle a remplacé le nom « Acme » mis par défaut dans `config/mail.ts`. J'ai ajouté les règles sur les emails, `isUpcoming` et `foreign_keys` dans `AGENTS.md`.
-- **Comment j'ai vérifié :**
-  - sur une copie de la base : un 2ᵉ suivi du même film est refusé (`UNIQUE constraint failed`), et supprimer le film ou l'utilisateur supprime ses suivis ;
-  - avec un utilisateur de test : suivre sans être connecté renvoie vers `/login`, suivre un film déjà sorti est refusé, suivre deux fois ne crée qu'une ligne ;
-  - MailDev éteint : la requête répond quand même en quelques millisecondes, le job échoue avec `ECONNREFUSED` et la file le reprogramme. Après avoir lancé MailDev, la tentative suivante passe et le mail « Vous suivez « Sommes-nous seules dans l'univers ? » » arrive ;
-  - « Ne plus suivre » supprime le suivi et le bouton redevient « M'avertir à la sortie ».
+  - une table `movie_follows` avec une contrainte `unique(user_id, movie_id)` pour que la base empêche le double suivi, et `onDelete('CASCADE')` pour supprimer les suivis avec le film ou l'utilisateur ;
+  - le getter `isUpcoming` dans `Movie`, utilisé par le bouton et revérifié par le contrôleur ;
+  - le contrôleur met juste un job dans la file `mails`, c'est le worker qui envoie le mail.
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** pas de `mail.sendLater`, il utilise sa propre file en mémoire et pas `@adonisjs/queue`. Elle a aussi vu que SQLite ignore les clés étrangères si on met pas `foreign_keys = ON`.
+- **Comment j'ai vérifié :** MailDev éteint, la page répond quand même direct et le job est reprogrammé. MailDev relancé, le mail arrive. Le double suivi est refusé par la base.
+
+### Étape 9 : Alerter le jour de la sortie
+
+- **Ce que j'ai compris du besoin :** chaque matin, envoyer un mail à ceux qui suivent un film qui sort ce jour-là. Une seule fois par alerte, et sans passer par une requête HTTP.
+- **Comment je l'ai résolu :**
+  - `ReleaseAlertService.pending()` : les suivis avec `notified_at` vide dont le film est sorti (scope `released`), aujourd'hui ou avant, pour rattraper un passage manqué ;
+  - `SendReleaseAlertsJob` met un `SendReleaseAlertJob` par suivi dans la file `mails`, avec `dispatch` + `.dedup()` ;
+  - `SendReleaseAlertJob` vérifie que le suivi existe, qu'il est pas déjà notifié et que le film est sorti, envoie `ReleaseAlertMail`, puis remplit `notified_at` ;
+  - planifié à 8h, heure de Paris, dans `start/scheduler.ts`.
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** j'ai gardé les deux jobs, comme à l'étape 3. L'IA a vu que `.dedup()` marche pas avec `dispatchMany`, et qu'il faut remplir `notified_at` après l'envoi, pas avant. Ces deux règles sont dans `AGENTS.md`.
+- **Comment j'ai vérifié :** `next_run_at` mis dans le passé, puis worker lancé : le job s'exécute et la prochaine date passe au lendemain 8h.
 
 ## 3. Mon agent IA
 
@@ -133,7 +114,9 @@ Je l'ai complété au fur et à mesure, à chaque fois qu'un piège est apparu (
 - étape 3 : les conventions des jobs (`name`, `queue`, `retry`, logs, `failed()`), et `return` au lieu de `throw` quand ça sert à rien de réessayer ;
 - étape 4 : les planifications seulement dans `start/scheduler.ts`, avec un `.id()` fixe (sinon doublon à chaque redémarrage) et `.timezone('Europe/Paris')`, plus comment tester ;
 - étape 5 : les règles des commandes ace (`startApp`, imports dans `run()`, `logger.error` + `exitCode = 1`) ;
-- étape 6 : `Movie.today()` au lieu de `DateTime.now()` (le serveur est en UTC), et les imports toujours avec `updateOrCreateMany('tmdbId', …)`.
+- étape 6 : `Movie.today()` au lieu de `DateTime.now()` (le serveur est en UTC), et les imports toujours avec `updateOrCreateMany('tmdbId', …)` ;
+- étapes 7 et 8 : la règle « à venir / sorti » seulement dans `Movie` (`isUpcoming`, scopes `upcoming` / `released`), un mail part toujours depuis un job de la file `mails` (jamais `mail.send` ni `mail.sendLater` dans un contrôleur), et `foreign_keys = ON` pour SQLite ;
+- étape 9 : `notified_at` rempli seulement après un envoi réussi, et `.dedup()` qui marche seulement avec `dispatch`.
 
 ### Skills
 
@@ -164,11 +147,26 @@ Pourquoi une file plutôt qu'un `cron` système avec une boucle :
 
 ### Étape 9 : pourquoi « ne jamais ralentir la requête HTTP » est respecté par construction pour l'alerte du jour J ?
 
-À rédiger (séance 2)
+**Le déclenchement :** la planification `send-release-alerts`, exécutée par le worker. 8h parce que c'est après l'import (2h) et la synchro (3h), donc les dates sont à jour, et c'est une heure normale pour recevoir un mail.
+
+**Deux jobs :** si un mail rate, la file réessaie seulement celui-là, sans renvoyer les autres.
+
+**Pas de doublon, trois protections :**
+
+1. `pending()` prend seulement les suivis avec `notified_at` vide ;
+2. `.dedup()` empêche de remettre en file un suivi qui y est déjà ;
+3. le job revérifie `notified_at` juste avant d'envoyer.
+
+**Par construction :** aucune route n'appelle ce code. Le serveur enregistre juste la planification, tout le reste se passe dans le worker. Une requête HTTP peut donc pas attendre une alerte.
 
 ## 5. Schéma : parcours d'une alerte de sortie
 
-À faire (séance 2)
+```
+8h (worker) → SendReleaseAlertsJob → pending()
+            → un SendReleaseAlertJob par suivi (dedup)
+            → mail.send ─ succès → notified_at rempli
+                        └ échec  → retry, puis passage du lendemain
+```
 
 ## 6. Ce qui m'a posé problème
 
@@ -179,4 +177,4 @@ Pourquoi une file plutôt qu'un `cron` système avec une boucle :
 
 ## 7. Ce que je n'ai pas compris ou pas terminé
 
-- Les étapes 9 (alertes le jour de la sortie) et 10 (commande `notify:movie-releases`) ne sont pas encore faites.
+- L'étape 10 (commande `notify:movie-releases`) n'est pas encore faite. Le service `pending()` est déjà prêt pour qu'elle l'utilise.

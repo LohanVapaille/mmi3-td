@@ -748,3 +748,178 @@ La phrase à retenir : *« Un `if` dans le code ne protège pas de deux requête
 
 Le bouton « M'avertir à la sortie » n'apparaît que pour un film à venir. Pourtant, le contrôleur revérifie `movie.isUpcoming` avant de créer le suivi. Pourquoi vérifier deux fois ? Et où est écrite la règle « le film n'est pas encore sorti » ?
 
+
+## 🧑 Moi
+
+propose un nom de commit pour ce que j'ai fait la ?
+
+
+## 🤖 Claude
+
+Tu as plusieurs choses différentes en attente. Le plus propre, c'est de faire un commit par sujet, comme pour les étapes précédentes. Les messages sont en anglais, au format Conventional Commits, comme le demande ton `AGENTS.md`.
+
+**1. Le code de l'étape 8**
+```
+feat(movies): let users follow upcoming movies with email confirmation
+```
+Fichiers : `app/controllers/movie_follows_controller.ts`, `app/jobs/send_follow_confirmation_job.ts`, `app/mails/`, `app/models/movie_follow.ts`, `app/models/movie.ts`, `app/controllers/movies_controller.ts`, `app/transformers/movie_transformer.ts`, `inertia/pages/movies/show.tsx`, `start/routes.ts`, la migration, `database/schema.ts`, `config/mail.ts`, `config/database.ts`, `start/env.ts`, `adonisrc.ts`, `.env.example`, `package.json`, `package-lock.json` et les fichiers générés dans `.adonisjs/`.
+
+**2. Les règles ajoutées à `AGENTS.md`**
+```
+docs(agents): add mail, isUpcoming and SQLite foreign keys rules
+```
+
+**3. Le README**
+```
+docs(readme): document step 8
+```
+
+**4. Le dossier `docs/ia` et le `.gitignore`**
+```
+docs(ia): add AI conversation excerpts and explanations
+```
+
+Si tu préfères un seul commit pour tout : `feat(movies): add movie follow with email confirmation (step 8)`. Le sujet aime bien voir le README et `AGENTS.md` avancer dans des commits à eux, donc je te conseille plutôt les 4 commits séparés.
+
+Pense à pousser ensuite (`git push`) : le rendu est vérifié sur ton fork.
+
+
+---
+
+## 🧑 Moi
+
+> *[texte collé, 942 caractères : « Étape 9 : Envoyer les alertes le jour de la sortie »…]*
+
+
+## 🤖 Claude
+
+Avant de coder, voici le plan pour l'étape 9. Lis-le, pose-moi des questions sur ce qui n'est pas clair, et dis-moi si tu veux changer quelque chose.
+
+## Le plan
+
+**1. Deux jobs, comme pour la synchro (`SyncAllMoviesJob` / `SyncMovieJob`)**
+
+| Job | File | Rôle |
+|---|---|---|
+| `SendReleaseAlertsJob` | `mails` | Le job **planifié** : il cherche les alertes à envoyer et met **un job par email** en file. Il n'envoie rien lui-même. |
+| `SendReleaseAlertJob` | `mails` | Envoie **un** email pour **un** suivi, puis remplit `notified_at`. |
+
+Comme ça, si un email échoue, seul ce job-là est réessayé, sans renvoyer les autres.
+
+**2. La planification**, dans `start/scheduler.ts` :
+```ts
+SendReleaseAlertsJob.schedule({}).id('send-release-alerts').cron('0 8 * * *').timezone('Europe/Paris').run()
+```
+8h, donc après la synchro de 3h : les dates de sortie sont à jour.
+
+**3. Quels suivis prévenir ?** Ceux dont `notified_at` est vide **et** dont le film sort **aujourd'hui ou avant** (`release_date <= aujourd'hui`). Je mets « ou avant », et pas seulement « aujourd'hui », exprès : si le worker était arrêté un matin, les alertes de la veille partent au passage suivant. C'est l'un des critères.
+
+**4. Ne jamais envoyer deux fois la même alerte.** Trois protections :
+- **`notified_at`** : il est rempli seulement **après** un envoi réussi. Au passage suivant, ce suivi n'est plus sélectionné.
+- **Le job revérifie `notified_at` avant d'envoyer** : si deux passages ont mis le même job en file, le 2ᵉ voit que c'est déjà fait et s'arrête.
+- **La déduplication de `@adonisjs/queue`** : chaque job a un identifiant du type `release-alert-<id du suivi>`, et la file refuse un 2ᵉ job identique tant que le premier est en attente. Le sujet en parle dans les indices : je vérifierai dans la doc comment ça marche et sur quel type de mise en file.
+
+**5. Échec définitif.** Le job fait `throw`, la file réessaie, puis `failed()` écrit l'erreur dans les logs. `notified_at` **reste vide**, donc l'alerte sera retentée au passage du lendemain.
+
+**6. Le mail** : une classe `ReleaseAlertMail` dans `app/mails/`, par exemple « « Avengers » sort aujourd'hui au cinéma ! ».
+
+**7. Pourquoi ça ne ralentit jamais une requête HTTP « par construction »** : aucune route n'intervient. Tout part de la planification et s'exécute dans le worker. Il n'y a tout simplement aucune requête HTTP à ralentir.
+
+## Avant que je code, à toi
+
+- **Une question pour vérifier que tu suis :** pourquoi je remplis `notified_at` **après** l'envoi et pas avant ? Qu'est-ce qui se passerait si je le remplissais avant ?
+- **Un choix à faire :** un utilisateur qui commence à suivre un film le jour même de sa sortie, c'est impossible ici, puisque ce jour-là le film compte déjà comme sorti. Ça te va comme règle ?
+
+Réponds à la question, puis dis-moi « go » (ou ce que tu veux changer), et je code l'étape 9.
+
+
+---
+
+## 🧑 Moi
+
+ça c'est fait ou c pas coder ?
+
+
+## 🤖 Claude
+
+Non, ce n'est pas encore codé. C'est seulement le plan : je n'ai touché à aucun fichier pour l'étape 9.
+
+J'attends ta réponse aux deux points de mon message précédent :
+
+1. **La question :** pourquoi remplir `notified_at` **après** l'envoi du mail, et pas avant ?
+2. **Le choix :** tu es d'accord qu'on ne peut plus suivre un film le jour de sa sortie, puisque ce jour-là il compte déjà comme sorti ?
+
+Réponds, puis dis « go », et je code.
+
+Si tu veux que je code tout de suite sans répondre, dis-le aussi. Mais répondre d'abord, c'est exactement ce que le sujet appelle « demander un plan avant le code », et ça fera une bonne trace dans `docs/ia/`.
+
+
+---
+
+## 🧑 Moi
+
+la premiere pour etre sur que le mail a bien été envoyé, et pour le deuxieme oui
+
+go
+
+
+## 🤖 Claude
+
+**Bonne réponse** : on remplit `notified_at` seulement quand on est sûr que le mail est parti. Si on le remplissait **avant** et que l'envoi échouait définitivement, la base dirait « envoyé » alors que l'utilisateur n'a rien reçu. Le passage suivant l'ignorerait, et l'alerte serait perdue pour toujours. C'est le critère « un email en échec définitif n'est pas marqué comme envoyé ».
+
+C'est parti. Je commence par regarder comment marche la déduplication de `@adonisjs/queue`.
+
+- 🔧 `Bash` Search queue package for deduplication API
+- 🔧 `Bash` Read dedup documentation details and retention
+- 🔧 `Bash` Check job retention defaults and current queue rows
+- 🔧 `Write` /Users/lohanvapaille/Sites/mmi3-td/app/services/release_alert_service.ts
+- 🔧 `Write` /Users/lohanvapaille/Sites/mmi3-td/app/mails/release_alert_mail.ts
+Ensuite, les deux jobs : celui qui envoie **un** email, et celui qui est planifié et met **un job par email** en file.
+
+- 🔧 `Write` /Users/lohanvapaille/Sites/mmi3-td/app/jobs/send_release_alert_job.ts
+- 🔧 `Write` /Users/lohanvapaille/Sites/mmi3-td/app/jobs/send_release_alerts_job.ts
+- 🔧 `Bash` Add 8am schedule and typecheck
+Le typecheck ne montre que les deux erreurs qui existaient déjà. Avant de tester, je vérifie si tu as déjà un serveur, un worker ou MailDev qui tournent, pour ne pas entrer en conflit avec eux.
+
+- 🔧 `Bash` Check running processes, follows, queue and schedules
+- 🔧 `Bash` Set up test users, follows and dates for alert test
+- 🔧 `Bash` Run worker, trigger schedule twice, count emails
+- 🔧 `Bash` Show subjects of test alert emails
+- 🔧 `Bash` Test SMTP failure and dedup on second pass
+- 🔧 `Bash` Restart worker with SMTP and wait for retried alert
+- 🔧 `Bash` Clean up test data, dates and test emails
+- 🔧 `Bash` Add alert rules to AGENTS.md and show status
+L'étape 9 est codée et testée. Je n'ai rien commité.
+
+**Ce que j'ai ajouté :**
+- [send_release_alerts_job.ts](app/jobs/send_release_alerts_job.ts) : le job **planifié**. Il met un `SendReleaseAlertJob` par alerte dans la file `mails`, avec `.dedup()`.
+- [send_release_alert_job.ts](app/jobs/send_release_alert_job.ts) : envoie **un** email, puis remplit `notified_at`.
+- [release_alert_service.ts](app/services/release_alert_service.ts) : trouve les alertes à envoyer. La commande de l'étape 10 le réutilisera.
+- [release_alert_mail.ts](app/mails/release_alert_mail.ts) : le contenu de l'email.
+- [scheduler.ts](start/scheduler.ts) : la planification à 8h, heure de Paris. Ton serveur l'a déjà enregistrée : prochain passage demain à 8h.
+- `AGENTS.md` : deux règles en plus, sur `notified_at` et `.dedup()`.
+
+**Ce que j'ai vérifié, critère par critère :**
+
+| Critère | Résultat |
+|---|---|
+| Déclenché par la planification, à 8h après la synchro de 3h | ✅ |
+| File `mails`, un job par email | ✅ 3 alertes = 3 jobs |
+| Jamais deux fois la même alerte | ✅ 2 passages → 3 emails, pas 6 |
+| Pas de doublon pendant qu'un email est réessayé | ✅ 2ᵉ passage → « 0 alerte mise en file » |
+| Un échec n'est pas marqué comme envoyé | ✅ `notified_at` reste vide pendant la panne SMTP |
+| Un email en échec est réessayé sans renvoyer les autres | ✅ seule l'alerte en panne est repartie |
+| Les alertes en retard partent au passage suivant | ✅ film sorti hier → « est sorti le 15 décembre 2026 » |
+
+Tout a été remis en ordre après les tests : dates de sortie d'origine, utilisateurs de test supprimés, leurs emails effacés de MailDev, worker de test arrêté.
+
+**Le README de l'étape 9 et la réponse « À savoir expliquer », c'est à toi de les écrire.** Le sujet l'exige. Pour t'aider, réponds à ces questions avec tes mots, et tu auras ta section :
+1. Qu'est-ce qui déclenche l'envoi, et pourquoi à 8h ?
+2. Pourquoi deux jobs au lieu d'un seul ?
+3. Comment on évite d'envoyer deux fois la même alerte ? Il y a trois protections.
+4. Pourquoi cette étape ne peut jamais ralentir une requête HTTP ? C'est la question « par construction ».
+
+Si tu veux, envoie-moi tes réponses et je te dis ce qui est juste ou à préciser, sans les réécrire à ta place.
+
+Il restera ensuite l'étape 10, la commande `notify:movie-releases`, qui réutilisera le job et le service d'aujourd'hui.
+

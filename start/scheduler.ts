@@ -16,6 +16,7 @@
 */
 
 import ImportUpcomingMoviesJob from '#jobs/import_upcoming_movies_job'
+import SendReleaseAlertsJob from '#jobs/send_release_alerts_job'
 import SyncAllMoviesJob from '#jobs/sync_all_movies_job'
 
 const TIMEZONE = 'Europe/Paris'
@@ -35,3 +36,13 @@ await ImportUpcomingMoviesJob.schedule({})
  * Synchronisation complète du catalogue, chaque nuit à 3h (heure de Paris).
  */
 await SyncAllMoviesJob.schedule({}).id('sync-all-movies').cron('0 3 * * *').timezone(TIMEZONE).run()
+
+/**
+ * Alertes de sortie, chaque matin à 8h (heure de Paris) : APRÈS la synchro
+ * de 3h, pour s'appuyer sur des dates de sortie à jour.
+ */
+await SendReleaseAlertsJob.schedule({})
+  .id('send-release-alerts')
+  .cron('0 8 * * *')
+  .timezone(TIMEZONE)
+  .run()
