@@ -7,6 +7,23 @@
 import { BaseModel, column } from '@adonisjs/lucid/orm'
 import { DateTime } from 'luxon'
 
+export class MovieFollowSchema extends BaseModel {
+  static $columns = ['createdAt', 'id', 'movieId', 'notifiedAt', 'updatedAt', 'userId'] as const
+  $columns = MovieFollowSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare movieId: number
+  @column.dateTime()
+  declare notifiedAt: DateTime | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
 export class MovieSchema extends BaseModel {
   static $columns = ['backdropPath', 'createdAt', 'id', 'originalLanguage', 'originalTitle', 'overview', 'popularity', 'posterPath', 'releaseDate', 'title', 'tmdbId', 'updatedAt', 'voteAverage', 'voteCount'] as const
   $columns = MovieSchema.$columns

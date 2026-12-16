@@ -10,7 +10,10 @@ node ace db:seed
 
 npm run dev                   # terminal 1 : serveur HTTP (enregistre aussi les planifications)
 npm run worker                # terminal 2 : worker (files default, tmdb, mails)
+npx maildev                   # terminal 3 : faux serveur mail, emails sur http://localhost:1080
 ```
+
+Dans `.env`, les variables mail (voir `.env.example`) : `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `MAIL_FROM_NAME`, `MAIL_FROM_ADDRESS`.
 
 Commandes :
 
@@ -97,6 +100,24 @@ node ace queue:scheduler:list     # liste les planifications
 - **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** l'IA a proposé les scopes dans le modèle plutôt que de réécrire la condition sur la date dans le contrôleur, je l'ai gardé parce que l'étape 8 demande que la règle « pas encore sorti » soit écrite à un seul endroit. Elle a aussi remarqué que « Dernières sorties » utilisait `DateTime.now()` au lieu de `Movie.today()`, contrairement à la règle de `AGENTS.md`, et on l'a corrigé.
 - **Comment j'ai vérifié :** j'ai comparé les props envoyées à la page d'accueil avec la base : les 6 films du rail sont bien les 6 prochaines sorties dans l'ordre (le premier sort le 21 décembre), avec le bon texte. La bannière montre un film sorti le 11 décembre. `npm run typecheck` ne montre que les deux erreurs qui existaient déjà.
 
+### Étape 8 : Suivre un film à venir
+
+- **Ce que j'ai compris du besoin :** un utilisateur connecté peut cliquer sur « M'avertir à la sortie » sur la fiche d'un film pas encore sorti, pour recevoir un mail le jour de la sortie (étape 9). Quand il suit un film, il reçoit tout de suite un mail de confirmation, mais la page ne doit pas attendre l'envoi : si le serveur mail est en panne, la requête doit quand même marcher.
+- **Comment je l'ai résolu :**
+  - `node ace add @adonisjs/mail --transports=smtp` : ça crée `config/mail.ts` et ajoute les variables `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM_*` dans `.env` et `start/env.ts` ;
+  - une migration `movie_follows` avec `user_id`, `movie_id` et `notified_at` (vide tant que l'alerte n'est pas partie). Les deux clés étrangères ont `onDelete('CASCADE')`, donc si on supprime un utilisateur ou un film, ses suivis partent avec. Une contrainte `unique(user_id, movie_id)` fait que c'est la base qui empêche de suivre deux fois le même film ;
+  - j'ai dû activer `foreign_keys = ON` dans `config/database.ts`, parce que SQLite ignore les clés étrangères par défaut et le cascade ne marchait pas sans ;
+  - la règle « pas encore sorti » est dans `Movie` : le getter `isUpcoming` (pour le contrôleur, l'affichage et le mail) à côté des scopes `upcoming` / `released` de l'étape 7 ;
+  - `MovieFollowsController` avec deux routes dans le groupe `auth` : `POST /movies/:id/follow` et `DELETE /movies/:id/follow`. Le serveur revérifie `movie.isUpcoming` et refuse un film déjà sorti même si on envoie la requête à la main. Si la contrainte unique bloque (double clic), j'affiche juste « Vous suivez déjà ce film » ;
+  - le contrôleur ne fait que mettre un `SendFollowConfirmationJob` dans la file `mails`. C'est le worker qui envoie le mail (`app/mails/follow_confirmation_mail.ts`) et qui réessaie si le SMTP ne répond pas ;
+  - sur la fiche du film, le bouton « M'avertir à la sortie » ou « Ne plus suivre » s'affiche seulement si `movie.isUpcoming`. Un visiteur pas connecté voit à la place un lien pour se connecter.
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** `@adonisjs/mail` a un `mail.sendLater`, mais il passe par sa propre file en mémoire, pas par `@adonisjs/queue`. On a donc fait notre propre job dans la file `mails`, comme le demande le TP. L'IA a aussi vu que le cascade ne marcherait pas sans `foreign_keys = ON`, et elle a remplacé le nom « Acme » mis par défaut dans `config/mail.ts`. J'ai ajouté les règles sur les emails, `isUpcoming` et `foreign_keys` dans `AGENTS.md`.
+- **Comment j'ai vérifié :**
+  - sur une copie de la base : un 2ᵉ suivi du même film est refusé (`UNIQUE constraint failed`), et supprimer le film ou l'utilisateur supprime ses suivis ;
+  - avec un utilisateur de test : suivre sans être connecté renvoie vers `/login`, suivre un film déjà sorti est refusé, suivre deux fois ne crée qu'une ligne ;
+  - MailDev éteint : la requête répond quand même en quelques millisecondes, le job échoue avec `ECONNREFUSED` et la file le reprogramme. Après avoir lancé MailDev, la tentative suivante passe et le mail « Vous suivez « Sommes-nous seules dans l'univers ? » » arrive ;
+  - « Ne plus suivre » supprime le suivi et le bouton redevient « M'avertir à la sortie ».
+
 ## 3. Mon agent IA
 
 ### `AGENTS.md`
@@ -158,4 +179,4 @@ Pourquoi une file plutôt qu'un `cron` système avec une boucle :
 
 ## 7. Ce que je n'ai pas compris ou pas terminé
 
-- La séance 2 (MailDev, alertes de sortie) n'est pas encore faite.
+- Les étapes 9 (alertes le jour de la sortie) et 10 (commande `notify:movie-releases`) ne sont pas encore faites.

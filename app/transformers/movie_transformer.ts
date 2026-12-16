@@ -21,15 +21,13 @@ export default class MovieTransformer extends BaseTransformer<Movie> {
    */
   toUpcoming() {
     const { id, title, posterUrl } = this.toSummary()
-    const date = this.resource.releaseDate
+    const label = this.resource.releaseDateLabel
 
     return {
       id,
       title,
       posterUrl,
-      releaseLabel: date
-        ? `Sortie le ${date.day === 1 ? '1er' : date.day} ${date.setLocale('fr').toFormat('LLLL yyyy')}`
-        : null,
+      releaseLabel: label ? `Sortie le ${label}` : null,
     }
   }
 
@@ -43,6 +41,7 @@ export default class MovieTransformer extends BaseTransformer<Movie> {
       releaseDate: this.resource.releaseDate?.toISODate() ?? null,
       voteCount: this.resource.voteCount,
       originalLanguage: this.resource.originalLanguage,
+      isUpcoming: this.resource.isUpcoming,
     }
   }
 }

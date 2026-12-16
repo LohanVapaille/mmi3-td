@@ -10,6 +10,8 @@ export interface ApiDefinition {
       index: typeof routes['movies.reviews.index']
       store: typeof routes['movies.reviews.store']
     }
+    follow: typeof routes['movies.follow']
+    unfollow: typeof routes['movies.unfollow']
   }
   newAccount: {
     create: typeof routes['new_account.create']

@@ -30,11 +30,11 @@ Projet « Ciné Club » : catalogue de films importé depuis TMDB. TP MMI3 : syn
 - Tout le travail en arrière-plan passe par `@adonisjs/queue` (driver database) : jobs + planification.
   Interdit : `cron` système, `node-cron`, `setInterval`, traitement lancé pendant une requête HTTP.
 - Toute nouvelle file doit être déclarée dans `config/queue.ts` > `queues`, sinon le worker ne l'écoute pas.
-- SQLite est en mode WAL (`config/database.ts`) car serveur, worker et commandes écrivent dans le même fichier.
+- SQLite est en mode WAL (`config/database.ts`) car serveur, worker et commandes écrivent dans le même fichier. `foreign_keys = ON` y est aussi activé : sans lui, SQLite ignore les clés étrangères et les `onDelete('CASCADE')`.
 - Les tables `queue_jobs` / `queue_schedules` sont exclues de `database/schema.ts` (`schemaGeneration.excludeTables`).
-- Emails : `@adonisjs/mail`, SMTP vers MailDev en local (port 1025).
+- Emails : `@adonisjs/mail`, SMTP vers MailDev en local (`npx maildev` : SMTP 1025, interface http://localhost:1080). Classes d'email dans `app/mails/`. Un email part TOUJOURS depuis un job de la file `mails` (`mail.send` dans le job) : jamais `mail.send` ni `mail.sendLater` dans un contrôleur.
 - Fuseau horaire : toujours `Europe/Paris` pour les planifications et pour calculer « aujourd'hui ». « Aujourd'hui » = `Movie.today()`, jamais `DateTime.now()` directement (le serveur tourne en `TZ=UTC`).
-- Film « à venir » / « sorti » : scopes `Movie.upcoming` (`release_date` > aujourd'hui) et `Movie.released` (≤ aujourd'hui), via `withScopes`. Ne jamais réécrire cette condition ailleurs.
+- Film « à venir » / « sorti » : getter `movie.isUpcoming` pour un film chargé (contrôleur, affichage, email) et scopes `Movie.upcoming` / `Movie.released` pour les requêtes, tous dans `app/models/movie.ts`. Ne jamais réécrire cette condition ailleurs.
 - Imports TMDB : toujours `Movie.updateOrCreateMany('tmdbId', …)` (clé unique `tmdb_id`) pour ne jamais créer de doublon.
 - Planifications : uniquement dans `start/scheduler.ts`, toujours avec `.id('<nom-fixe>')` (sinon doublon à chaque redémarrage) et `.timezone('Europe/Paris')`. Pour tester : mettre `next_run_at` dans le passé dans `queue_schedules`, puis lancer le worker.
 - La conversion « film TMDB → attributs du modèle » n'existe qu'à un seul endroit : `Movie.attributesFromTmdb()` (`app/models/movie.ts`). Ne jamais la réécrire ailleurs.

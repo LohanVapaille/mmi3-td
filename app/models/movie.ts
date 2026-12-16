@@ -14,15 +14,26 @@ export default class Movie extends MovieSchema {
   }
 
   /**
-   * Films pas encore sortis : date de sortie strictement après aujourd'hui.
-   * Un film qui sort aujourd'hui est considéré comme sorti.
+   * LA règle « le film n'est pas encore sorti » : sa date de sortie est
+   * strictement après aujourd'hui (à Paris). Un film qui sort aujourd'hui
+   * est considéré comme sorti. Un film sans date n'est pas « à venir ».
+   *
+   * Elle est écrite ici une seule fois, en deux versions qui doivent rester
+   * identiques : `isUpcoming` pour un film déjà chargé (contrôleur, affichage,
+   * email) et le scope `upcoming` pour filtrer en SQL (rail de l'accueil).
    */
+  get isUpcoming(): boolean {
+    // Comparaison des dates AAAA-MM-JJ : comparer des DateTime comparerait
+    // aussi les fuseaux (minuit UTC ≠ minuit à Paris).
+    return this.releaseDate !== null && this.releaseDate.toISODate()! > Movie.today().toISODate()!
+  }
+
   static upcoming = scope((query) => {
     query.where('release_date', '>', Movie.today().toISODate()!)
   })
 
   /**
-   * Films déjà sortis (aujourd'hui compris). Les films sans date sont exclus.
+   * L'inverse : films déjà sortis (aujourd'hui compris). Les films sans date sont exclus.
    */
   static released = scope((query) => {
     query.where('release_date', '<=', Movie.today().toISODate()!)
@@ -59,5 +70,17 @@ export default class Movie extends MovieSchema {
 
   get releaseYear(): number | null {
     return this.releaseDate ? this.releaseDate.year : null
+  }
+
+  /**
+   * Date de sortie en toutes lettres, en français : « 9 décembre 2026 »,
+   * « 1er janvier 2027 ». Sert aux vignettes et aux emails.
+   */
+  get releaseDateLabel(): string | null {
+    const date = this.releaseDate
+    if (!date) {
+      return null
+    }
+    return `${date.day === 1 ? '1er' : date.day} ${date.setLocale('fr').toFormat('LLLL yyyy')}`
   }
 }

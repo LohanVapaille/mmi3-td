@@ -29,5 +29,9 @@ router
 router
   .group(() => {
     router.post('logout', [controllers.Session, 'destroy'])
+
+    // Suivre / ne plus suivre un film à venir (utilisateur connecté uniquement)
+    router.post('movies/:id/follow', [controllers.MovieFollows, 'store']).as('movies.follow')
+    router.delete('movies/:id/follow', [controllers.MovieFollows, 'destroy']).as('movies.unfollow')
   })
   .use(middleware.auth())

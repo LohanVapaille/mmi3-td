@@ -30,11 +30,14 @@ const dbConfig = defineConfig({
        * Le serveur HTTP, le worker et les commandes ace écrivent dans le même
        * fichier SQLite. Le mode WAL permet de lire pendant qu'un autre process
        * écrit, et busy_timeout fait patienter au lieu de lever "database is locked".
+       * foreign_keys : SQLite n'applique les clés étrangères (et donc les
+       * ON DELETE CASCADE) que si on l'active, sur chaque connexion.
        */
       pool: {
         afterCreate: (conn: any, done: any) => {
           conn.pragma('journal_mode = WAL')
           conn.pragma('busy_timeout = 5000')
+          conn.pragma('foreign_keys = ON')
           done(null, conn)
         },
       },
