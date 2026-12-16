@@ -162,11 +162,30 @@ Pourquoi une file plutôt qu'un `cron` système avec une boucle :
 ## 5. Schéma : parcours d'une alerte de sortie
 
 ```
-8h (worker) → SendReleaseAlertsJob → pending()
-            → un SendReleaseAlertJob par suivi (dedup)
-            → mail.send ─ succès → notified_at rempli
-                        └ échec  → retry, puis passage du lendemain
+[Navigateur]  clic « M'avertir à la sortie »
+     │
+     ▼
+[Serveur HTTP]  POST /movies/:id/follow
+     │  crée le suivi (notified_at vide)
+     │  met SendFollowConfirmationJob dans la file mails
+     │  répond tout de suite
+     ▼
+[Worker]  SendFollowConfirmationJob ──► mail de confirmation
+
+     ... jour de la sortie, 8h (planification) ...
+
+[Worker]  SendReleaseAlertsJob
+     │  cherche les suivis pas notifiés dont le film est sorti
+     │  met 1 SendReleaseAlertJob par suivi dans la file mails
+     ▼
+[Worker]  SendReleaseAlertJob ──► mail « sort aujourd'hui »
+     │  succès : notified_at rempli
+     │  échec  : la file réessaie
+     ▼
+[Utilisateur]  reçoit l'email
 ```
+
+Le serveur HTTP n'envoie jamais de mail : c'est toujours le worker.
 
 ## 6. Ce qui m'a posé problème
 
