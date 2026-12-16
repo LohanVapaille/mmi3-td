@@ -196,4 +196,4 @@ Le serveur HTTP n'envoie jamais de mail : c'est toujours le worker.
 
 ## 7. Ce que je n'ai pas compris ou pas terminé
 
-- L'étape 10 (commande `notify:movie-releases`) n'est pas encore faite. Le service `pending()` est déjà prêt pour qu'elle l'utilise.
+- L'étape 10 (commande `notify:movie-releases`) n'est pas encore faite. J'ai préféré m'attarder sur la rédaction complète du readme en comprenant chaque point.
