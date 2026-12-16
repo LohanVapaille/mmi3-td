@@ -1,5 +1,6 @@
 import env from '#start/env'
 import { MovieSchema } from '#database/schema'
+import { scope } from '@adonisjs/lucid/orm'
 import type { TmdbMovie } from '#services/tmdb_service'
 import { DateTime } from 'luxon'
 
@@ -11,6 +12,21 @@ export default class Movie extends MovieSchema {
   static today(): DateTime {
     return DateTime.now().setZone('Europe/Paris').startOf('day')
   }
+
+  /**
+   * Films pas encore sortis : date de sortie strictement après aujourd'hui.
+   * Un film qui sort aujourd'hui est considéré comme sorti.
+   */
+  static upcoming = scope((query) => {
+    query.where('release_date', '>', Movie.today().toISODate()!)
+  })
+
+  /**
+   * Films déjà sortis (aujourd'hui compris). Les films sans date sont exclus.
+   */
+  static released = scope((query) => {
+    query.where('release_date', '<=', Movie.today().toISODate()!)
+  })
 
   /**
    * Conversion « film TMDB → attributs du modèle ».

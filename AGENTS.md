@@ -34,6 +34,7 @@ Projet « Ciné Club » : catalogue de films importé depuis TMDB. TP MMI3 : syn
 - Les tables `queue_jobs` / `queue_schedules` sont exclues de `database/schema.ts` (`schemaGeneration.excludeTables`).
 - Emails : `@adonisjs/mail`, SMTP vers MailDev en local (port 1025).
 - Fuseau horaire : toujours `Europe/Paris` pour les planifications et pour calculer « aujourd'hui ». « Aujourd'hui » = `Movie.today()`, jamais `DateTime.now()` directement (le serveur tourne en `TZ=UTC`).
+- Film « à venir » / « sorti » : scopes `Movie.upcoming` (`release_date` > aujourd'hui) et `Movie.released` (≤ aujourd'hui), via `withScopes`. Ne jamais réécrire cette condition ailleurs.
 - Imports TMDB : toujours `Movie.updateOrCreateMany('tmdbId', …)` (clé unique `tmdb_id`) pour ne jamais créer de doublon.
 - Planifications : uniquement dans `start/scheduler.ts`, toujours avec `.id('<nom-fixe>')` (sinon doublon à chaque redémarrage) et `.timezone('Europe/Paris')`. Pour tester : mettre `next_run_at` dans le passé dans `queue_schedules`, puis lancer le worker.
 - La conversion « film TMDB → attributs du modèle » n'existe qu'à un seul endroit : `Movie.attributesFromTmdb()` (`app/models/movie.ts`). Ne jamais la réécrire ailleurs.

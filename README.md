@@ -28,7 +28,7 @@ node ace queue:scheduler:list     # liste les planifications
 
 ### Étape 1 : Installer la file
 
-- **Ce que j'ai compris du besoin :** en gros, tout ce qui prend du temps (appeler TMDB, envoyer des mails) ne doit pas se faire pendant qu'un utilisateur charge une page. On met la tâche dans une file en base, et c'est un autre process, le worker, qui s'en occupe. Le sujet impose `@adonisjs/queue` avec le driver `database`, comme ça pas besoin de Redis.
+- **Ce que j'ai compris du besoin :** en gros, tout ce qui prend du temps (appeler TMDB, envoyer des mails) ne doit pas se faire pendant qu'un utilisateur charge une page. On met la tâche dans une file en base, et c'est un autre process, le worker, qui s'en occupe.
 - **Comment je l'ai résolu :** j'ai installé `@adonisjs/queue` avec `node ace configure` en choisissant `database`. Ça crée une migration pour les tables `queue_jobs` et `queue_schedules`. Ensuite :
   - j'ai déclaré les files `tmdb` et `mails` dans `config/queue.ts`, sinon `queue:work --all-queues` écoute seulement `default` et les jobs TMDB restent bloqués ;
   - j'ai activé le mode WAL (+ `busy_timeout`) de SQLite dans `config/database.ts`, parce que le serveur, le worker et les commandes écrivent tous dans le même fichier et ça donne des `database is locked` sinon ;
@@ -88,7 +88,14 @@ node ace queue:scheduler:list     # liste les planifications
 
 ### Étape 7 : La section « Prochainement au cinéma »
 
-Pas encore faite (voir la partie 7).
+- **Ce que j'ai compris du besoin :** ajouter un rail sur l'accueil avec les 6 prochains films à sortir, du plus proche au plus lointain. Pour ces films, on affiche la date de sortie àla place de l'année et de la note (parcequ'une note avant la sortie ça veut rien dire), sans lien « Tout voir ». Et la bannière « À l'affiche » ne doit jamais mettre en avant un film pas encore sorti.
+- **Comment je l'ai résolu :**
+  - dans `app/models/movie.ts`, j'ai ajouté deux scopes : `upcoming` (date de sortie après aujourd'hui) et `released` (aujourd'hui ou avant). Les deux utilisent `Movie.today()`, donc l'heure de Paris. J'ai choisi qu'un film qui sort aujourd'hui compte comme sorti ;
+  - dans `HomeController`,`upcoming()` triée par date croissante et limitée à 6. La bannière et « Dernières sorties » passent par `released()`. Avant, « Dernières sorties » utilisait `DateTime.now()`, ce qui est en UTC ;
+  - dans le transformer, une variante `toUpcoming` qui renvoie un `releaseLabel` du style « Sortie le 21 décembre 2026 » (avec « 1er » pour le premier du mois), formaté côté serveur avec Luxon en français ;
+  - `MovieCard` affiche `releaseLabel` s'il existe, sinon l'année et la note comme avant. `MovieRail` a une option `showAllLink` (vraie par défaut) que je mets à `false` pour ce rail. S'il n'y a aucun film à venir, le rail est vide et `MovieRail` n'affiche rien.
+- **Ce que l'IA m'a proposé / ce que j'ai gardé, refusé ou corrigé :** l'IA a proposé les scopes dans le modèle plutôt que de réécrire la condition sur la date dans le contrôleur, je l'ai gardé parce que l'étape 8 demande que la règle « pas encore sorti » soit écrite à un seul endroit. Elle a aussi remarqué que « Dernières sorties » utilisait `DateTime.now()` au lieu de `Movie.today()`, contrairement à la règle de `AGENTS.md`, et on l'a corrigé.
+- **Comment j'ai vérifié :** j'ai comparé les props envoyées à la page d'accueil avec la base : les 6 films du rail sont bien les 6 prochaines sorties dans l'ordre (le premier sort le 21 décembre), avec le bon texte. La bannière montre un film sorti le 11 décembre. `npm run typecheck` ne montre que les deux erreurs qui existaient déjà.
 
 ## 3. Mon agent IA
 
@@ -151,5 +158,4 @@ Pourquoi une file plutôt qu'un `cron` système avec une boucle :
 
 ## 7. Ce que je n'ai pas compris ou pas terminé
 
-- L'étape 7 (la section « Prochainement au cinéma ») n'est pas faite.
 - La séance 2 (MailDev, alertes de sortie) n'est pas encore faite.

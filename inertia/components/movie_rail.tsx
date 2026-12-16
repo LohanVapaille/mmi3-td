@@ -1,13 +1,14 @@
-import MovieCard from '~/components/movie_card'
-import { type Data } from '@generated/data'
+import MovieCard, { type MovieCardData } from '~/components/movie_card'
 import { Link } from '@adonisjs/inertia/react'
 
 type MovieRailProps = {
   title: string
-  movies: Data.Movie.Variants['toSummary'][]
+  movies: MovieCardData[]
+  /** Affiche le lien « Tout voir » vers le catalogue (oui par défaut) */
+  showAllLink?: boolean
 }
 
-export default function MovieRail({ title, movies }: MovieRailProps) {
+export default function MovieRail({ title, movies, showAllLink = true }: MovieRailProps) {
   if (movies.length === 0) {
     return null
   }
@@ -16,7 +17,7 @@ export default function MovieRail({ title, movies }: MovieRailProps) {
     <section className="rail">
       <div className="rail-header">
         <h2>{title}</h2>
-        <Link route="movies.index">Tout voir ›</Link>
+        {showAllLink && <Link route="movies.index">Tout voir ›</Link>}
       </div>
 
       <ul className="movie-grid">
